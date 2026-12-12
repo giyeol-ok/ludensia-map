@@ -43,6 +43,13 @@ svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke
 #navBanner b{font-size:19px;line-height:1.25}
 #navBanner small{display:block;opacity:.9;font-size:13px;margin-top:2px}
 #navBanner[hidden],#card[hidden],#pop[hidden],#sheet[hidden],#calSheet[hidden],#permSheet[hidden],#pick[hidden]{display:none}
+#outBanner{position:absolute;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 68px);background:var(--ink);color:var(--paper);border-radius:14px;padding:11px 14px;box-shadow:var(--shadow);font-size:15px;line-height:1.4;display:flex;gap:10px;align-items:center;border-left:6px solid #e0623f}
+#outBanner b{display:block;font-size:17px}
+#outBanner small{opacity:.85;font-size:13px}
+#outBanner button{margin-left:auto;flex:none;background:transparent;border:1px solid currentColor;color:inherit;border-radius:10px;padding:7px 10px;font-size:14px}
+body.out #navBanner,body.out #pick{top:calc(env(safe-area-inset-top) + 138px)}
+body.out #toast{top:calc(env(safe-area-inset-top) + 200px)}
+#outBanner[hidden]{display:none}
 #pick{position:absolute;left:12px;right:12px;top:calc(env(safe-area-inset-top) + 68px);background:var(--gps);color:#fff;border-radius:14px;padding:12px 14px;box-shadow:var(--shadow);font-size:15px;line-height:1.4;display:flex;gap:10px;align-items:center}
 #pick button{margin-left:auto;background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.6);color:#fff;border-radius:10px;padding:6px 10px}
 
@@ -149,6 +156,7 @@ body.hasCard #status{bottom:calc(env(safe-area-inset-bottom) + 24px + var(--card
     <svg class="i" viewBox="0 0 24 24" style="width:30px;height:30px"><path d="M12 3l7 17-7-4-7 4z"/></svg>
     <div><b id="nbMain">-</b><small id="nbSub"></small></div>
   </div>
+  <div id="outBanner" hidden role="alert"><div><b>지도 밖이에요</b><small id="outTxt"></small></div><button id="outBtn" type="button">입구로 길찾기</button></div>
   <div id="pick" hidden><span id="pickTxt"></span><button id="pickCancel" type="button">취소</button></div>
 
   <div id="status" aria-live="polite">위치 꺼짐</div>
@@ -442,15 +450,31 @@ function onFix(g){
   fixes.push(lastFix);if(fixes.length>8)fixes.shift();
   if(!T){setStatus(`GPS 연결됨 · 정확도 ±${Math.round(c.accuracy)}m<br><b>보정이 필요해요</b>`);askPick(1);return;}
   const px=gpsToPx(c.latitude,c.longitude);
-  if(pos&&pos.src==="gps"){const al=Math.min(.8,Math.max(.25,25/Math.max(c.accuracy,5)/3));px[0]=pos.x+(px[0]-pos.x)*al;px[1]=pos.y+(px[1]-pos.y)*al;}
+  if(pos&&pos.src==="gps"){const al=Math.min(.8,Math.max(.25,25/Math.max(c.accuracy,5)/3));const bx=pos.rx??pos.x,by=pos.ry??pos.y;px[0]=bx+(px[0]-bx)*al;px[1]=by+(px[1]-by)*al;}
   setPos(px[0],px[1],c.accuracy,"gps",c.heading,c.speed);
-  const outside=px[0]<-80||px[0]>IW+80||px[1]<-80||px[1]>IH+80;
-  setStatus(outside?"<b>루덴시아 밖이에요</b> · 지도 밖에서는 위치가 가장자리에 표시돼요":`내 위치 · 정확도 ±${Math.round(c.accuracy)}m`+(T.q==="rough"||T.q==="weak"?"<br><b>보정이 약해요</b> (보정 버튼)":""));
+  checkOutside(px[0],px[1],c.accuracy);
+  if(!outside)setStatus(`내 위치 · 정확도 ±${Math.round(c.accuracy)}m`+(T.q==="rough"||T.q==="weak"?"<br><b>보정이 약해요</b> (보정 버튼)":""));
   if(cal.length===1&&!pickMode){const d=loc(lastFix,cal[0]);if(Math.hypot(d[0],d[1])>35)askPick(2);}
 }
+let outside=false,outCnt=0,inCnt=0;
+function checkOutside(rx,ry,acc){
+  const M=40,out=rx<-M||rx>IW+M||ry<-M||ry>IH+M;
+  if(out&&acc>80){setStatus("<b>GPS 정확도가 낮아요</b> (±"+Math.round(acc)+"m). 하늘이 트인 곳에서 다시 확인해 주세요.");return;}
+  if(out){outCnt++;inCnt=0;}else{inCnt++;outCnt=0;}
+  if(!outside&&outCnt>=2){outside=true;document.body.classList.add("out");$("#outBanner").hidden=false;$("#me").setAttribute("opacity",".6");
+    try{navigator.vibrate&&navigator.vibrate([250,120,250]);}catch(e){}}
+  else if(outside&&inCnt>=2){outside=false;document.body.classList.remove("out");$("#outBanner").hidden=true;$("#me").setAttribute("opacity","1");
+    try{navigator.vibrate&&navigator.vibrate(150);}catch(e){}toast("다시 지도 안으로 들어왔어요");}
+  if(outside){const ex=rx-Math.max(0,Math.min(IW,rx)),ey=(ry-Math.max(0,Math.min(IH,ry)))/C;const m=Math.hypot(ex,ey)/curA();
+    $("#outTxt").textContent=`가장 가까운 지도 가장자리에서 약 ${fmtM(m)} 떨어져 있어요`+(T&&(T.q==="rough"||T.q==="weak")?" (보정이 약하면 틀릴 수 있어요)":"");
+    setStatus("<b>루덴시아 지도 밖</b> · 위치 점은 지도 가장자리에 표시돼요");$("#acc").setAttribute("display","none");}
+}
+$("#outBtn").onclick=()=>{const e=P.find(p=>p.n==="입구");if(e){outsideDismiss();setDest(e,true);}};
+function outsideDismiss(){}
 function setPos(x,y,acc,src,heading,speed){
+  const rawX=x,rawY=y;
   x=Math.max(-40,Math.min(IW+40,x));y=Math.max(-40,Math.min(IH+40,y));
-  pos={x,y,acc,src};
+  pos={x,y,acc,src,rx:rawX,ry:rawY};
   const me=$("#me");me.setAttribute("display","");me.setAttribute("transform",`translate(${x} ${y})`);
   const a=$("#acc");a.setAttribute("display","");a.setAttribute("cx",x);a.setAttribute("cy",y);
   const rx=Math.min(300,Math.max(14,(acc||10)*curA()));a.setAttribute("rx",rx);a.setAttribute("ry",rx*C);
